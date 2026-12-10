@@ -32,8 +32,8 @@ func TestHorizonDERPMap(t *testing.T) {
 	}
 
 	ep := horizonDERPMap(testMap(), cfg, true)
-	if len(ep.Regions) != 1 || ep.Regions[950] == nil || ep.Regions[950].NoMeasureNoHome || ep.HomeParams != nil {
-		t.Fatalf("endpoint map must hold only the control region, as its home: %+v", ep.Regions)
+	if len(ep.Regions) != 2 || ep.Regions[950].NoMeasureNoHome || !ep.Regions[901].NoMeasureNoHome || ep.HomeParams != nil {
+		t.Fatalf("endpoint map: control region its only possible home, device regions kept for replies: %+v", ep.Regions)
 	}
 
 	off := horizonDERPMap(testMap(), types.DERPConfig{}, true)
@@ -43,7 +43,7 @@ func TestHorizonDERPMap(t *testing.T) {
 
 	missing := testMap()
 	delete(missing.Regions, 950)
-	if got := horizonDERPMap(missing, cfg, true); len(got.Regions) != 1 || got.Regions[901] == nil {
+	if got := horizonDERPMap(missing, cfg, true); len(got.Regions) != 1 || got.Regions[901] == nil || got.Regions[901].NoMeasureNoHome {
 		t.Error("control region missing: map must be served unchanged")
 	}
 }

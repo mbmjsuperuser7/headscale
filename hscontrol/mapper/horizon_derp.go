@@ -3,8 +3,6 @@
 package mapper
 
 import (
-	"maps"
-
 	"github.com/juanfont/headscale/hscontrol/types"
 	"github.com/rs/zerolog/log"
 	"tailscale.com/tailcfg"
@@ -12,10 +10,17 @@ import (
 
 // horizonDERPMap returns the DERP map for one node.
 //
-// Horizon's own VPN endpoint gets only the control relay region, so it is always reached over the
-// control relay's TLS tunnel and never through HDR. Every other node gets the full map with the control
-// region marked NoMeasureNoHome: devices still connect to it to reach the endpoint (whose home it is),
-// but never choose it as their own home, so device-to-device relaying never lands on it.
+// Horizon's own VPN endpoint gets the full map, but only the control relay region may be its home: it is
+// always reached over the control relay's TLS tunnel, and every other region is marked NoMeasureNoHome for
+// it. The other regions stay in its map because a client only replies through a relay region it knows: a
+// device homed on an HDR relay reaches the endpoint through the control relay, and the endpoint answers on
+// that same connection (Tailscale's reverse route), which needs the device's home region in the map
+// (found on staging 2026-12-10: with only the control region, every reply was dropped). The HDR relays
+// refuse traffic to and from the endpoint, so nothing of it can go through HDR.
+//
+// Every other node gets the full map with the control region marked NoMeasureNoHome: devices still connect
+// to it to reach the endpoint (whose home it is), but never choose it as their own home, so device-to-device
+// relaying never lands on it.
 //
 // dm must be a private copy (it is modified). With the feature off, or the control region missing from
 // the map, dm is returned unchanged and the problem is logged.
@@ -31,20 +36,23 @@ func horizonDERPMap(dm *tailcfg.DERPMap, cfg types.DERPConfig, isEndpoint bool) 
 
 		return dm
 	}
-	if isEndpoint {
-		only := *region
-		only.NoMeasureNoHome = false
-		out := *dm
-		out.HomeParams = nil
-		out.Regions = map[int]*tailcfg.DERPRegion{cfg.HorizonControlRegionID: &only}
-
-		return &out
-	}
-	marked := *region
-	marked.NoMeasureNoHome = true
 	out := *dm
-	out.Regions = maps.Clone(dm.Regions)
-	out.Regions[cfg.HorizonControlRegionID] = &marked
+	out.Regions = make(map[int]*tailcfg.DERPRegion, len(dm.Regions))
+	for id, r := range dm.Regions {
+		if r == nil {
+			continue
+		}
+		c := *r
+		if isEndpoint {
+			c.NoMeasureNoHome = id != cfg.HorizonControlRegionID
+		} else if id == cfg.HorizonControlRegionID {
+			c.NoMeasureNoHome = true
+		}
+		out.Regions[id] = &c
+	}
+	if isEndpoint {
+		out.HomeParams = nil
+	}
 
 	return &out
 }
