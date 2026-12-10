@@ -32,8 +32,8 @@ func TestHorizonDERPMap(t *testing.T) {
 	}
 
 	ep := horizonDERPMap(testMap(), cfg, true)
-	if len(ep.Regions) != 2 || ep.Regions[950].NoMeasureNoHome || !ep.Regions[901].NoMeasureNoHome || ep.HomeParams != nil {
-		t.Fatalf("endpoint map: control region its only possible home, device regions kept for replies: %+v", ep.Regions)
+	if len(ep.Regions) != 1 || ep.Regions[950] == nil || ep.Regions[950].NoMeasureNoHome || ep.HomeParams != nil {
+		t.Fatalf("endpoint map must hold only the control region, as its home: %+v", ep.Regions)
 	}
 
 	off := horizonDERPMap(testMap(), types.DERPConfig{}, true)
@@ -63,5 +63,35 @@ func TestIsHorizonEndpoint(t *testing.T) {
 	}
 	if isHorizonEndpoint(types.NodeView{}, cfg) {
 		t.Error("invalid node treated as the endpoint")
+	}
+}
+
+func TestHorizonPeerHomeAndPatches(t *testing.T) {
+	cfg := types.DERPConfig{HorizonControlRegionID: 950, HorizonEndpointUser: "horizon-ingest"}
+
+	peer := &tailcfg.Node{HomeDERP: 901}
+	horizonPeerHome(peer, cfg, false)
+	if peer.HomeDERP != 901 {
+		t.Error("a device must see its peers' real home relay")
+	}
+	horizonPeerHome(peer, cfg, true)
+	if peer.HomeDERP != 950 {
+		t.Error("the endpoint must see every peer on the control relay")
+	}
+
+	shared := &tailcfg.PeerChange{NodeID: 7, DERPRegion: 901}
+	other := &tailcfg.PeerChange{NodeID: 8, Online: new(bool)}
+	got := horizonPatches([]*tailcfg.PeerChange{shared, other}, cfg, true)
+	if got[0].DERPRegion != 950 || shared.DERPRegion != 901 {
+		t.Errorf("endpoint patch not rewritten on a copy: got %d, shared %d", got[0].DERPRegion, shared.DERPRegion)
+	}
+	if got[1] != other {
+		t.Error("a patch without a relay change must pass unchanged")
+	}
+	if dev := horizonPatches([]*tailcfg.PeerChange{shared}, cfg, false); dev[0].DERPRegion != 901 {
+		t.Error("device patches must not change")
+	}
+	if off := horizonPatches([]*tailcfg.PeerChange{shared}, types.DERPConfig{}, true); off[0].DERPRegion != 901 {
+		t.Error("feature off: patches unchanged")
 	}
 }

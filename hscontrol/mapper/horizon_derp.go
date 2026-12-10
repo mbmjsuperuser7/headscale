@@ -3,6 +3,8 @@
 package mapper
 
 import (
+	"maps"
+
 	"github.com/juanfont/headscale/hscontrol/types"
 	"github.com/rs/zerolog/log"
 	"tailscale.com/tailcfg"
@@ -10,16 +12,15 @@ import (
 
 // horizonDERPMap returns the DERP map for one node.
 //
-// Horizon's own VPN endpoint gets the full map, but only the control relay region may be its home: it is
-// always reached over the control relay's TLS tunnel, and every other region is marked NoMeasureNoHome for
-// it. The other regions stay in its map because a client only replies through a relay region it knows: a
-// device homed on an HDR relay reaches the endpoint through the control relay, and the endpoint answers on
-// that same connection (Tailscale's reverse route), which needs the device's home region in the map
-// (found on staging 2026-12-10: with only the control region, every reply was dropped). The HDR relays
-// refuse traffic to and from the endpoint, so nothing of it can go through HDR.
+// Horizon's own VPN endpoint gets only the control relay region: it never connects to an HDR relay, so
+// control traffic never goes through HDR. Its peers are all shown homed on the control relay (see
+// horizonPeerHome), because a client only writes to relay regions in its map; devices keep a connection to
+// the control relay while they talk to Horizon (HCC and Oziroh do so all the time).
+// (2026-12-10, staging: with every region in the endpoint's map, the endpoint opened a connection to the HDR
+// relay and sent its replies there, where the HDR relay refused them.)
 //
-// Every other node gets the full map with the control region marked NoMeasureNoHome: devices still connect
-// to it to reach the endpoint (whose home it is), but never choose it as their own home, so device-to-device
+// Every other node gets the full map with the control region marked NoMeasureNoHome: devices connect to it
+// to reach the endpoint (whose home it is), but never choose it as their own home, so device-to-device
 // relaying never lands on it.
 //
 // dm must be a private copy (it is modified). With the feature off, or the control region missing from
@@ -37,24 +38,48 @@ func horizonDERPMap(dm *tailcfg.DERPMap, cfg types.DERPConfig, isEndpoint bool) 
 		return dm
 	}
 	out := *dm
-	out.Regions = make(map[int]*tailcfg.DERPRegion, len(dm.Regions))
-	for id, r := range dm.Regions {
-		if r == nil {
-			continue
-		}
-		c := *r
-		if isEndpoint {
-			c.NoMeasureNoHome = id != cfg.HorizonControlRegionID
-		} else if id == cfg.HorizonControlRegionID {
-			c.NoMeasureNoHome = true
-		}
-		out.Regions[id] = &c
-	}
 	if isEndpoint {
+		only := *region
+		only.NoMeasureNoHome = false
 		out.HomeParams = nil
+		out.Regions = map[int]*tailcfg.DERPRegion{cfg.HorizonControlRegionID: &only}
+
+		return &out
 	}
+	marked := *region
+	marked.NoMeasureNoHome = true
+	out.Regions = maps.Clone(dm.Regions)
+	out.Regions[cfg.HorizonControlRegionID] = &marked
 
 	return &out
+}
+
+// horizonPeerHome shows a peer as homed on the control relay in the endpoint's map, so the endpoint reaches
+// every device through the control relay only. Other nodes see peers unchanged.
+func horizonPeerHome(tn *tailcfg.Node, cfg types.DERPConfig, isEndpoint bool) {
+	if !isEndpoint || cfg.HorizonControlRegionID == 0 || tn == nil {
+		return
+	}
+	tn.HomeDERP = cfg.HorizonControlRegionID
+}
+
+// horizonPatches does the same for peer-change patches sent to the endpoint (a device changing its home
+// relay). Patches can be shared between recipients, so changed ones are copied.
+func horizonPatches(patches []*tailcfg.PeerChange, cfg types.DERPConfig, isEndpoint bool) []*tailcfg.PeerChange {
+	if !isEndpoint || cfg.HorizonControlRegionID == 0 {
+		return patches
+	}
+	out := make([]*tailcfg.PeerChange, 0, len(patches))
+	for _, p := range patches {
+		if p != nil && p.DERPRegion != 0 && p.DERPRegion != cfg.HorizonControlRegionID {
+			c := *p
+			c.DERPRegion = cfg.HorizonControlRegionID
+			p = &c
+		}
+		out = append(out, p)
+	}
+
+	return out
 }
 
 // isHorizonEndpoint reports whether the node is Horizon's own VPN endpoint: a node of the configured

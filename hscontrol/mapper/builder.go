@@ -113,12 +113,21 @@ func (b *MapResponseBuilder) WithDERPMap() *MapResponseBuilder {
 	dm := b.mapper.state.DERPMap().AsStruct()
 	// Horizon (2026-12-10): per-node map for the control relay; see horizon_derp.go.
 	if b.mapper.cfg.DERP.HorizonControlRegionID != 0 {
-		nv, _ := b.mapper.state.GetNodeByID(b.nodeID)
-		dm = horizonDERPMap(dm, b.mapper.cfg.DERP, isHorizonEndpoint(nv, b.mapper.cfg.DERP))
+		dm = horizonDERPMap(dm, b.mapper.cfg.DERP, b.isHorizonEndpoint())
 	}
 	b.resp.DERPMap = dm
 
 	return b
+}
+
+// isHorizonEndpoint reports whether this response goes to Horizon's own VPN endpoint (control relay feature on).
+func (b *MapResponseBuilder) isHorizonEndpoint() bool {
+	if b.mapper.cfg.DERP.HorizonControlRegionID == 0 {
+		return false
+	}
+	nv, _ := b.mapper.state.GetNodeByID(b.nodeID)
+
+	return isHorizonEndpoint(nv, b.mapper.cfg.DERP)
 }
 
 // WithDomain adds the domain configuration.
@@ -275,6 +284,7 @@ func (b *MapResponseBuilder) buildTailPeers(peers views.Slice[types.NodeView]) (
 
 	// Build tail nodes with per-peer via-aware route function.
 	tailPeers := make([]*tailcfg.Node, 0, peers.Len())
+	endpoint := b.isHorizonEndpoint() // Horizon (2026-12-10): the endpoint sees every peer homed on the control relay
 
 	for _, peer := range peers.All() {
 		// Pass the peer's policy CapMap as selfPolicyCaps so per-peer
@@ -311,6 +321,7 @@ func (b *MapResponseBuilder) buildTailPeers(peers views.Slice[types.NodeView]) (
 		// cap stays off the peer view, leaving CapMap empty for most
 		// peers. [policyv2.PeerCapMap] encodes those conditions.
 		tn.CapMap = policyv2.PeerCapMap(peer, allCapMaps[peer.ID()])
+		horizonPeerHome(tn, b.mapper.cfg.DERP, endpoint)
 
 		tailPeers = append(tailPeers, tn)
 	}
@@ -331,7 +342,7 @@ func (b *MapResponseBuilder) WithPingRequest(pr *tailcfg.PingRequest) *MapRespon
 
 // WithPeerChangedPatch adds peer change patches.
 func (b *MapResponseBuilder) WithPeerChangedPatch(changes []*tailcfg.PeerChange) *MapResponseBuilder {
-	b.resp.PeersChangedPatch = changes
+	b.resp.PeersChangedPatch = horizonPatches(changes, b.mapper.cfg.DERP, b.isHorizonEndpoint())
 	return b
 }
 
