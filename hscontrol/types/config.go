@@ -259,6 +259,14 @@ type DERPConfig struct {
 	UpdateFrequency                    time.Duration
 	IPv4                               string
 	IPv6                               string
+
+	// Horizon (PRVIS, 2026-12-10): control traffic of HCC and Oziroh to Horizon's own VPN endpoint runs
+	// through its own relay region (the Horizon control relay), never through HDR. The endpoint (the only
+	// node of HorizonEndpointUser) gets a map with that region only; every other node gets the full map
+	// with that region marked "no measure, no home", so no device ever makes it its home relay.
+	// Zero/empty: off (upstream behaviour).
+	HorizonControlRegionID int
+	HorizonEndpointUser    string
 }
 
 type LogTailConfig struct {
@@ -782,6 +790,17 @@ func derpConfig() DERPConfig {
 	autoUpdate := viper.GetBool("derp.auto_update_enabled")
 	updateFrequency := viper.GetDuration("derp.update_frequency")
 
+	horizonControlRegionID := viper.GetInt("derp.horizon_control.region_id")
+	horizonEndpointUser := viper.GetString("derp.horizon_control.endpoint_user")
+	if (horizonControlRegionID == 0) != (horizonEndpointUser == "") {
+		log.Fatal().
+			Msg("derp.horizon_control.region_id and derp.horizon_control.endpoint_user must be set together")
+	}
+	if horizonControlRegionID < 0 || horizonControlRegionID > 999 {
+		log.Fatal().
+			Msg("derp.horizon_control.region_id must be between 1 and 999")
+	}
+
 	return DERPConfig{
 		ServerEnabled:                      serverEnabled,
 		ServerRegionID:                     serverRegionID,
@@ -797,6 +816,8 @@ func derpConfig() DERPConfig {
 		IPv4:                               ipv4,
 		IPv6:                               ipv6,
 		AutomaticallyAddEmbeddedDerpRegion: automaticallyAddEmbeddedDerpRegion,
+		HorizonControlRegionID:             horizonControlRegionID,
+		HorizonEndpointUser:                horizonEndpointUser,
 	}
 }
 

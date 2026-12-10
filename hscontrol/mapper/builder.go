@@ -110,7 +110,14 @@ func (b *MapResponseBuilder) WithDebugType(t debugType) *MapResponseBuilder {
 
 // WithDERPMap adds the DERP map to the response.
 func (b *MapResponseBuilder) WithDERPMap() *MapResponseBuilder {
-	b.resp.DERPMap = b.mapper.state.DERPMap().AsStruct()
+	dm := b.mapper.state.DERPMap().AsStruct()
+	// Horizon (2026-12-10): per-node map for the control relay; see horizon_derp.go.
+	if b.mapper.cfg.DERP.HorizonControlRegionID != 0 {
+		nv, _ := b.mapper.state.GetNodeByID(b.nodeID)
+		dm = horizonDERPMap(dm, b.mapper.cfg.DERP, isHorizonEndpoint(nv, b.mapper.cfg.DERP))
+	}
+	b.resp.DERPMap = dm
+
 	return b
 }
 
