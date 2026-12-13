@@ -45,6 +45,12 @@ func TestHorizonPerDeviceDNS(t *testing.T) {
 		t.Fatalf("central route = %v (routes %v)", a, got.Routes)
 	}
 
+	for _, r := range append(got.Resolvers, got.Routes["acme.vpn.internal"]...) {
+		if !r.UseWithExitNode {
+			t.Fatalf("resolver %s not kept for exit-node users", r.Addr)
+		}
+	}
+
 	if _, leaked := got.Routes["global.example"]; leaked {
 		t.Fatalf("global split route leaked into a Horizon-managed node")
 	}

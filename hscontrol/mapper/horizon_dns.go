@@ -22,6 +22,11 @@ import (
 // A managed node with routes but no resolvers keeps its own DNS for other names; if it uses an
 // exit node, the Tailscale client sends them to the DNS of the exit (native behaviour).
 // Whether the device takes this DNS at all stays the choice of the device (Tailscale accept-dns).
+//
+// Every Horizon resolver is marked UseWithExitNode (2026-12-13, staging hcc-c2): a Tailscale client that
+// uses an exit node otherwise drops every route and resolver without that mark and sends all names to the
+// exit, so VPN and split-DNS names failed (NXDOMAIN from the exit). Names Horizon does not route still go
+// to the exit natively.
 const (
 	horizonDNSAttr         = "horizon-dns"
 	horizonDNSResolverAttr = "horizon-dns-resolver:"
@@ -55,7 +60,7 @@ func horizonDNS(capMap tailcfg.NodeCapMap) ([]*dnstype.Resolver, map[string][]*d
 				continue
 			}
 
-			resolvers = append(resolvers, &dnstype.Resolver{Addr: addr.String()})
+			resolvers = append(resolvers, &dnstype.Resolver{Addr: addr.String(), UseWithExitNode: true})
 		case strings.HasPrefix(key, horizonDNSRouteAttr):
 			suffix, ip, found := strings.Cut(strings.TrimPrefix(key, horizonDNSRouteAttr), "@")
 			if !found || !validDNSSuffix(suffix) {
@@ -72,7 +77,7 @@ func horizonDNS(capMap tailcfg.NodeCapMap) ([]*dnstype.Resolver, map[string][]*d
 				continue
 			}
 
-			routes[suffix] = append(routes[suffix], &dnstype.Resolver{Addr: addr.String()})
+			routes[suffix] = append(routes[suffix], &dnstype.Resolver{Addr: addr.String(), UseWithExitNode: true})
 		}
 	}
 
