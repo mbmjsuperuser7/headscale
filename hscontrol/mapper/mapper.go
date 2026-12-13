@@ -136,6 +136,18 @@ func generateDNSConfig(
 	capMap tailcfg.NodeCapMap,
 ) *tailcfg.DNSConfig {
 	dnsConfig := cfg.CloneTailcfgDNSConfig()
+
+	// Horizon (2026-12-13): per-device DNS set by Horizon replaces the global DNS for this node.
+	if resolvers, routes, managed := horizonDNS(capMap); managed {
+		if dnsConfig == nil {
+			dnsConfig = &tailcfg.DNSConfig{}
+		}
+
+		dnsConfig.Resolvers = resolvers
+		dnsConfig.FallbackResolvers = nil
+		dnsConfig.Routes = routes
+	}
+
 	if dnsConfig == nil {
 		return nil
 	}
