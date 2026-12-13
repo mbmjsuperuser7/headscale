@@ -468,6 +468,16 @@ func (node *Node) CanAccessRoute(matchers []matcher.Match, route netip.Prefix) b
 			return true
 		}
 
+		// Horizon (2026-12-13): an exit node carries internet traffic for the
+		// subnets behind the routers that use it. When a rule lets the route
+		// subnet reach the internet, the exit needs the route in the AllowedIPs
+		// of that router; otherwise WireGuard drops every packet from a subnet
+		// host. The address of the exit is never part of the internet set, so
+		// the check above can not cover it.
+		if node.IsExitNode() && matcher.SrcsOverlapsPrefixes(route) && matcher.DestsIsTheInternet() {
+			return true
+		}
+
 		// A subnet router acts on behalf of its advertised subnets.
 		// If the node's approved subnet routes overlap the source set
 		// and the route overlaps the destination set, the router needs
