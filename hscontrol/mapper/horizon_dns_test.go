@@ -59,6 +59,17 @@ func TestHorizonPerDeviceDNS(t *testing.T) {
 		t.Fatalf("search domains changed: %v", got.Domains)
 	}
 
+	// 2026-12-14: the workspace domain as search domain, so a device answers to its bare name
+	got = generateDNSConfig(global, node, horizonCaps("horizon-dns", "horizon-dns-route:acme.vpn.internal@100.64.0.1",
+		"horizon-dns-search:Acme.vpn.internal.", "horizon-dns-search:bad_label", "horizon-dns-search:"))
+	if len(got.Domains) != 1 || got.Domains[0] != "acme.vpn.internal" {
+		t.Fatalf("search domains = %v", got.Domains)
+	}
+
+	if got := generateDNSConfig(global, node, horizonCaps("horizon-dns-search:acme.vpn.internal")); len(got.Domains) != 1 || got.Domains[0] != "overlay.invalid" {
+		t.Fatalf("search domain applied to a node Horizon does not manage: %v", got.Domains)
+	}
+
 	// local allowed: only private names go to Horizon, the device keeps its own DNS for the rest
 	got = generateDNSConfig(global, node, horizonCaps("horizon-dns", "horizon-dns-route:acme.vpn.internal@100.64.0.1",
 		"horizon-dns-route:plant.corp.example@100.64.0.1"))

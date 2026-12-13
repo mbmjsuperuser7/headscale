@@ -18,6 +18,9 @@ import (
 //	                                      attributes below, never from the global config.
 //	horizon-dns-resolver:<ip>             resolver for every name (central DNS); repeatable.
 //	horizon-dns-route:<suffix>@<ip>       resolver for names under suffix only (split DNS); repeatable.
+//	horizon-dns-search:<domain>           search domain (2026-12-14): the workspace domain, so a device
+//	                                      answers to its bare name (swift-otter), as Tailscale MagicDNS
+//	                                      names do; repeatable. Without it the global search domains stay.
 //
 // A managed node with routes but no resolvers keeps its own DNS for other names; if it uses an
 // exit node, the Tailscale client sends them to the DNS of the exit (native behaviour).
@@ -31,6 +34,7 @@ const (
 	horizonDNSAttr         = "horizon-dns"
 	horizonDNSResolverAttr = "horizon-dns-resolver:"
 	horizonDNSRouteAttr    = "horizon-dns-route:"
+	horizonDNSSearchAttr   = "horizon-dns-search:"
 	horizonDNSMaxEntries   = 64
 )
 
@@ -82,6 +86,32 @@ func horizonDNS(capMap tailcfg.NodeCapMap) ([]*dnstype.Resolver, map[string][]*d
 	}
 
 	return resolvers, routes, true
+}
+
+// horizonDNSSearch returns the search domains Horizon set for a node it manages (sorted, lower case,
+// malformed entries skipped); nil when Horizon set none or does not manage the node.
+func horizonDNSSearch(capMap tailcfg.NodeCapMap) []string {
+	if _, managed := capMap[horizonDNSAttr]; !managed {
+		return nil
+	}
+
+	var out []string
+
+	for k := range capMap {
+		key := string(k)
+		if !strings.HasPrefix(key, horizonDNSSearchAttr) {
+			continue
+		}
+
+		domain := strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(key, horizonDNSSearchAttr), "."))
+		if validDNSSuffix(domain) && !slices.Contains(out, domain) && len(out) < horizonDNSMaxEntries {
+			out = append(out, domain)
+		}
+	}
+
+	slices.Sort(out) // map order is random; the DNS config must be stable across reloads
+
+	return out
 }
 
 func validDNSSuffix(suffix string) bool {

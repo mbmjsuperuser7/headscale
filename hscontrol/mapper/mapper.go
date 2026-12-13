@@ -146,6 +146,10 @@ func generateDNSConfig(
 		dnsConfig.Resolvers = resolvers
 		dnsConfig.FallbackResolvers = nil
 		dnsConfig.Routes = routes
+
+		if search := horizonDNSSearch(capMap); len(search) > 0 {
+			dnsConfig.Domains = search
+		}
 	}
 
 	if dnsConfig == nil {
